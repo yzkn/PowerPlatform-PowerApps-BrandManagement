@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WebResource xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <WebResourceId>{504cd40e-8fd0-5844-bff6-7c8e3ca80af6}</WebResourceId>
+  <Name>ya_eitai_gallery.html</Name>
+  <DisplayName>画像で探す</DisplayName>
+  <WebResourceType>1</WebResourceType>
+  <IntroducedVersion>1.1.0.0</IntroducedVersion>
+  <IsEnabledForMobileClient>0</IsEnabledForMobileClient>
+  <IsAvailableForMobileOffline>0</IsAvailableForMobileOffline>
+  <IsCustomizable>1</IsCustomizable>
+  <CanBeDeleted>1</CanBeDeleted>
+  <IsHidden>0</IsHidden>
+  <FileName>/WebResources/ya_eitai_galleryhtml504CD40E-8FD0-5844-BFF6-7C8E3CA80AF6</FileName>
+</WebResource>

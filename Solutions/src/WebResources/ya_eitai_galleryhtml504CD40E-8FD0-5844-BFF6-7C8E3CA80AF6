@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画像で探す</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px 20px; background: #f5f5f5; color: #242424; font: 14px/1.5 "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif; }
+h1 { margin: 0 0 12px; font-size: 20px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 12px; }
+.types { display: flex; flex-wrap: wrap; gap: 6px; }
+button, input[type=search] { font: inherit; border: 1px solid #8a8886; border-radius: 4px; background: #fff; color: inherit; padding: 5px 12px; }
+button { cursor: pointer; }
+button:hover { background: #ebebeb; }
+.types button[aria-pressed=true] { background: #742774; border-color: #742774; color: #fff; }
+:focus-visible { outline: 2px solid #742774; outline-offset: 2px; }
+input[type=search] { width: 240px; max-width: 100%; }
+#status { min-height: 21px; margin: 0 0 8px; }
+#status.error { color: #a4262c; }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.card { display: flex; flex-direction: column; background: #fff; border: 1px solid #d1d1d1; border-radius: 6px; overflow: hidden; }
+.open { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: #fff; text-align: left; }
+.open:focus-visible { outline-offset: -2px; }
+.thumb { display: flex; align-items: center; justify-content: center; height: 150px; border-bottom: 1px solid #e1e1e1; background: #fafafa; color: #616161; }
+.thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.name { display: block; padding: 10px 12px 4px; font-weight: 600; overflow-wrap: anywhere; }
+.info { flex: 1; padding: 0 12px 12px; color: #424242; font-size: 13px; }
+.info p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.terms { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; }
+.expired { color: #a4262c; font-weight: 600; }
+.info a { color: #742774; }
+#more { display: block; margin: 16px auto; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>画像で探す</h1>
+<div class="bar">
+  <div class="types" id="types" role="group" aria-label="種類"></div>
+  <input type="search" id="search" placeholder="名前と説明を検索" aria-label="名前と説明を検索">
+  <label><input type="checkbox" id="expired"> 期限切れも表示する</label>
+</div>
+<p id="status" role="status"></p>
+<ul id="cards"></ul>
+<button id="more" type="button" hidden>さらに表示</button>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const xrm = window.Xrm || (parent !== window && parent.Xrm) || null;
+const FORMATTED = "@OData.Community.Display.V1.FormattedValue";
+const PAGE = 60;
+let api = "", type = null, next = null, turn = 0;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+async function get(url) {
+  const r = await fetch(url, { headers: { Accept: "application/json", "OData-MaxVersion": "4.0", "OData-Version": "4.0", Prefer: `odata.include-annotations="*",odata.maxpagesize=${PAGE}` } });
+  if (!r.ok) {
+    let m = "HTTP " + r.status;
+    try { m = (await r.json()).error.message; } catch (e) { /* 本文が JSON でないときは番号だけを出す */ }
+    throw new Error(m);
+  }
+  return r.json();
+}
+function status(text, error) {
+  $("status").textContent = text;
+  $("status").className = error ? "error" : "";
+}
+// 有効期限は日付だけの列。比べる今日の日付は、使っている端末の日付にする
+function today() {
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function firstUrl() {
+  const f = ["statecode eq 0"], q = $("search").value.trim().replace(/'/g, "''");
+  if (type !== null) f.push("ya_type eq " + type);
+  if (!$("expired").checked) f.push(`(ya_validuntil eq null or ya_validuntil ge ${today()})`);
+  if (q) f.push(`(contains(ya_name,'${q}') or contains(ya_description,'${q}'))`);
+  return api + "/ya_assets?$select=ya_name,ya_type,ya_version,ya_validuntil,ya_termsofuse,ya_sourcefile_name,ya_logo_url,ya_logo_timestamp"
+    + "&$orderby=ya_name,ya_assetid&$filter=" + encodeURIComponent(f.join(" and "));
+}
+function card(a) {
+  const li = el("li", "card"), open = el("button", "open"), thumb = el("span", "thumb"), info = el("div", "info");
+  const kind = a["ya_type" + FORMATTED] || "";
+  open.type = "button";
+  if (a.ya_logo_url) {
+    const img = el("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = a.ya_logo_url + "&Full=true"; // 縮小版は正方形に切り抜かれるので、元の大きさの画像を使う
+    img.onerror = () => { thumb.textContent = "画像を表示できません"; };
+    thumb.append(img);
+  } else thumb.textContent = "画像なし";
+  open.append(thumb, el("span", "name", a.ya_name));
+  open.onclick = () => xrm.Navigation.openForm({ entityName: "ya_asset", entityId: a.ya_assetid });
+  const line = [kind, a.ya_version && "バージョン " + a.ya_version].filter(Boolean).join(" / ");
+  if (line) info.append(el("p", "", line));
+  if (a.ya_validuntil) {
+    const over = a.ya_validuntil < today();
+    info.append(el("p", over ? "expired" : "", "有効期限 " + a.ya_validuntil.replace(/-/g, "/") + (over ? " (期限切れ)" : "")));
+  }
+  if (a.ya_termsofuse) info.append(el("p", "terms", a.ya_termsofuse));
+  if (a.ya_sourcefile_name) {
+    const p = el("p"), link = el("a", "", "元のファイル: " + a.ya_sourcefile_name);
+    link.href = `${api}/ya_assets(${a.ya_assetid})/ya_sourcefile/$value`;
+    link.download = a.ya_sourcefile_name;
+    p.append(link);
+    info.append(p);
+  }
+  li.append(open, info);
+  return li;
+}
+async function load(more) {
+  const my = ++turn;
+  $("more").disabled = true;
+  status("読み込んでいます...");
+  try {
+    const r = await get(more ? next : firstUrl());
+    if (my !== turn) return; // 後から始めた検索があれば、この結果は使わない
+    if (!more) $("cards").replaceChildren();
+    $("cards").append(...r.value.map(card));
+    next = r["@odata.nextLink"] || null;
+    const n = $("cards").children.length;
+    status(n ? `${n} 件を表示しています${next ? "。続きがあります" : ""}` : "条件に合う資産はありません");
+  } catch (e) {
+    if (my !== turn) return;
+    if (!more) { $("cards").replaceChildren(); next = null; }
+    status("読み込めませんでした。" + e.message, true);
+  }
+  $("more").hidden = !next;
+  $("more").disabled = false;
+}
+async function start() {
+  if (!xrm) { status("モデル駆動型アプリの中で開いてください", true); return; }
+  api = xrm.Utility.getGlobalContext().getClientUrl() + "/api/data/v9.2";
+  let options = [];
+  try {
+    const m = await get(api + "/EntityDefinitions(LogicalName='ya_asset')/Attributes(LogicalName='ya_type')/Microsoft.Dynamics.CRM.PicklistAttributeMetadata?$select=LogicalName&$expand=OptionSet($select=Options)");
+    options = m.OptionSet.Options.map(o => [o.Value, o.Label.UserLocalizedLabel.Label]);
+  } catch (e) { /* 種類を読めないときは、すべてだけを出す */ }
+  for (const [value, label] of [[null, "すべて"], ...options]) {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", value === type);
+    b.onclick = () => {
+      type = value;
+      for (const x of $("types").children) x.setAttribute("aria-pressed", x === b);
+      load();
+    };
+    $("types").append(b);
+  }
+  let timer;
+  $("search").oninput = () => { clearTimeout(timer); timer = setTimeout(() => load(), 300); };
+  $("expired").onchange = () => load();
+  $("more").onclick = () => load(true);
+  load();
+}
+start();
+</script>
+</body>
+</html>
